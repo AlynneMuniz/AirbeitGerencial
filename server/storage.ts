@@ -1,6 +1,16 @@
-import { users, type User, type InsertUser } from "@shared/schema";
-// Even though we use Supabase, we keep this interface to satisfy the server template
-// In a real scenario, this might not be needed or would wrap Supabase Admin client
+// This file is deprecated - we use Supabase for all auth and storage
+// Keeping the file for backward compatibility but with minimal types
+
+export interface User {
+  id: string;
+  username: string;
+  password: string;
+}
+
+export interface InsertUser {
+  username: string;
+  password: string;
+}
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
