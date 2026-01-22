@@ -1,0 +1,202 @@
+Entendido. Vou refazer o prompt para o Replit considerando que o questionário possui um conjunto **editável de regras de fluxo** (tabela `regras_fluxo`) e que a interface principal de edição deve permitir **criar/alterar/excluir** essas regras com segurança, sem exigir que o admin edite JSON “na mão”.
+
+Observação: alguns arquivos enviados anteriormente na conversa expiraram no ambiente. Isso não impede este passo (você já colou o conteúdo das regras), mas se você quiser que eu reconcilie com os arquivos originais, será necessário reenviá-los.
+
+---
+
+## Prompt para o Replit (com Editor de Fluxo de Perguntas)
+
+```text
+Você é um desenvolvedor sênior full-stack. Crie um app web (Admin) para gerenciar questionários com regras de fluxo editáveis (regras_fluxo) no Supabase.
+
+STACK
+- React + TypeScript + Vite
+- supabase-js
+- zod para validação
+- UI simples e consistente (Tailwind opcional)
+- React Router
+
+CONFIG
+1) .env.example:
+   VITE_SUPABASE_URL=
+   VITE_SUPABASE_ANON_KEY=
+
+2) src/lib/supabase.ts:
+   createClient(VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY)
+
+AUTENTICAÇÃO
+3) /login:
+   - email + senha
+   - supabase.auth.signInWithPassword
+   - redireciona para /admin
+
+4) Proteção de rotas:
+   - se não autenticado -> /login
+   - botão logout
+
+5) Controle de acesso admin:
+   - após login consultar public.usuarios por id=auth.uid()
+   - permitir /admin apenas se papel='admin'
+   - senão mostrar "Acesso restrito ao administrador"
+
+PÁGINA /ADMIN
+Criar layout com 3 áreas principais:
+- Coluna esquerda: Lista de Perguntas (ordenadas)
+- Área central: Editor da Pergunta (conteúdo)
+- Área direita: Editor de Fluxo (regras_fluxo relacionadas à pergunta selecionada)
+
+ABA/SEÇÕES
+A) Importar Questionário
+B) Relatório
+C) Editor (Perguntas + Fluxo)
+
+A) IMPORTAR QUESTIONÁRIO
+- Upload de JSON ou colar JSON
+- Validar com zod:
+  - id, titulo, versao
+  - perguntas[] com {id, ordem, tipo, texto, obrigatoria, opcoes?, validacoes?, logica_condicional?}
+- Se válido, enviar para RPC import_questionario(p_json jsonb) returns uuid
+- Ao sucesso, armazenar questionario_id e carregar dados do questionário para edição
+
+B) RELATÓRIO
+Exibir:
+- id, titulo, versao
+- total perguntas
+- contagem por tipo
+- quantas com validacoes
+- quantas com logica_condicional
+- avisos de consistência (frontend):
+   * validação cruzada: pergunta 12 diferente da 11
+   * pergunta 13 diferente de 11 e 12, exceto valores 17 e 18
+- mostrar como tabela e lista de falhas
+
+C) EDITOR (FOCO PRINCIPAL)
+Implementar uma interface de edição que funcione em nível de UI e também permita persistir no banco.
+
+1) COLUNA ESQUERDA: LISTA DE PERGUNTAS
+- Mostrar ordem + texto curto
+- Busca por texto
+- Ao clicar seleciona pergunta atual
+- Botões: mover para cima/baixo (alterar ordem local), duplicar pergunta (local)
+
+2) ÁREA CENTRAL: EDITOR DA PERGUNTA
+- Editar:
+  - texto
+  - tipo
+  - obrigatoria
+  - placeholder, max_caracteres (se texto_livre)
+  - opcoes (se escolha_unica ou texto_livre_ou_escolha):
+     * adicionar/remover opção
+     * editar valor e texto
+     * checkbox "habilitar_texto_livre" quando aplicável
+- Editar validacoes (lista):
+  - tipos suportados:
+     * diferente_de_pergunta {pergunta_referencia, mensagem_erro}
+     * diferente_de_perguntas_multiplas {perguntas_referencia[], exceto_valores[], mensagem_erro}
+  - UI para adicionar validação:
+     * dropdown tipo
+     * campos dependentes do tipo
+- Exibir preview do JSON da pergunta (somente leitura) para transparência
+
+3) ÁREA DIREITA: EDITOR DE FLUXO (REGRAS)
+Este é o ponto principal: permitir editar regras do tipo SALTO/EXIBIR/ENCERRAR ligadas à pergunta atual (origem_pergunta_id).
+
+3.1) VISUALIZAÇÃO
+- Título: "Regras de Fluxo desta Pergunta"
+- Listar cards, cada card representa 1 regra:
+  - tipo (SALTO/EXIBIR/ENCERRAR)
+  - condição (em linguagem humana + JSON)
+  - destino (se aplicável)
+  - botões: editar, remover
+
+3.2) CRIAR NOVA REGRA (FORM ASSISTIDO)
+Ao clicar "Adicionar Regra":
+- Campo "Tipo" (dropdown): SALTO, EXIBIR, ENCERRAR
+- Campo "Operador" (dropdown): igual, diferente, maior, menor, entre, contem, nao_contem
+- Campo "Valor":
+  - se operador=entre: dois inputs (min,max)
+  - se operador=contem/nao_contem: número (ou lista) conforme tipo de pergunta
+  - se igual/diferente/maior/menor: input numérico
+- Campo "Destino":
+  - obrigatório se tipo=SALTO ou EXIBIR
+  - dropdown com todas as perguntas (id + texto)
+- Campo "Ação extra" para ENCERRAR:
+  - motivo (texto)
+- Botão "Salvar Regra" (aplica no estado local)
+- Exibir JSON gerado automaticamente no painel:
+  condicao JSONB exemplo:
+   { "operador": "igual", "valor": 2 }
+   { "operador": "entre", "valor": [16,24] }
+   { "operador": "contem", "valor": 3 }
+
+3.3) REGRAS COM MÚLTIPLAS CONDIÇÕES (AND)
+Adicionar suporte:
+- checkbox "Adicionar outra condição (AND)"
+- permitir múltiplas condições na UI
+- ao salvar, gerar:
+  { "and": [ {cond1}, {cond2}, ... ] }
+No relatório, traduzir para frase humana: "Se (cond1) E (cond2)..."
+
+3.4) PRECEDÊNCIA
+Na UI, avisar que:
+- ENCERRAR tem precedência
+- SALTO tem precedência sobre ordem natural
+
+4) PERSISTÊNCIA NO BANCO
+Criar botões no topo do editor:
+- "Salvar Alterações (Local)" apenas estado
+- "Salvar no Banco" persiste:
+   a) Atualizar perguntas e alternativas (se existir RPC, usar; se não, deixar claro o placeholder)
+   b) Persistir regras_fluxo:
+      - Buscar regras atuais no banco (por questionario_id + origem_pergunta_id)
+      - Comparar com estado local
+      - Executar inserts/updates/deletes via supabase.from('regras_fluxo')...
+      - Requer RLS admin configurado (assumir que admin pode ALL em regras_fluxo)
+- Se não existir endpoint/RPC de atualização do questionário completo, pelo menos persistir regras_fluxo para já resolver o fluxo.
+
+5) DADOS DE TESTE
+Colar no importador o JSON fornecido pelo usuário (sem alterar).
+Não implementar quotas nem entrevistas.
+
+ESTRUTURA DE ARQUIVOS
+- src/pages/Login.tsx
+- src/pages/Admin.tsx
+- src/components/QuestionList.tsx
+- src/components/QuestionEditor.tsx
+- src/components/FlowRulesEditor.tsx
+- src/lib/schema.ts (zod)
+- src/lib/supabase.ts
+
+REQUISITOS
+- Tratamento de erros e loading
+- Sem backend Node/Express
+- Rodar com npm install && npm run dev
+```
+
+---
+
+## Observações de modelagem (importante para o Replit não “inventar”)
+
+1. **As regras de fluxo vivem no banco** em `regras_fluxo`, não dentro do JSON da pergunta necessariamente.
+   A UI deve editar regras como entidades próprias.
+
+2. A UI deve evitar “edite JSON cru” como principal forma. O JSON cru deve ser apenas:
+
+   * preview
+   * importação
+   * exportação futura
+
+3. O formato recomendado para condição composta:
+
+```json
+{ "and": [ { "operador":"igual","valor":2 }, { "operador":"menor","valor":16 } ] }
+```
+
+---
+
+Se você aplicar esse prompt no Replit, traga aqui:
+
+1. a estrutura de arquivos que ele gerou, e
+2. se ele conseguiu persistir `regras_fluxo` no Supabase ou qual erro apareceu.
+
+A partir disso, eu te passo o próximo passo (um por vez) para fechar a edição de fluxo e os saves no banco.
