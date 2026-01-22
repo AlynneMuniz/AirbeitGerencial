@@ -42,7 +42,7 @@ export default function ReportPage() {
     value
   }));
 
-  const validationIssues = [];
+  const validationIssues: string[] = [];
   // Basic validation checks
   const ids = new Set();
   questionario.perguntas.forEach(p => {

@@ -4,13 +4,18 @@ import { supabase } from "@/lib/supabase";
 import { z } from 'zod';
 
 interface EditorState {
+  projetoId: string | null;
+  questionarioId: string | null;
   questionario: Questionario | null;
   regrasFluxo: RegraFluxo[];
   activeQuestionId: string | null;
   isLoading: boolean;
   
   // Actions
+  setProjetoId: (id: string | null) => void;
+  setQuestionarioId: (id: string | null) => void;
   setQuestionario: (q: Questionario) => void;
+  loadQuestionarioFromDB: (questionarioId: string) => Promise<{ success: boolean; error?: string }>;
   importQuestionarioJson: (json: string) => Promise<{ success: boolean; error?: string }>;
   setActiveQuestionId: (id: string | null) => void;
   updatePergunta: (id: string, updates: Partial<Pergunta>) => void;
@@ -27,12 +32,53 @@ interface EditorState {
 }
 
 export const useEditorStore = create<EditorState>((set, get) => ({
+  projetoId: null,
+  questionarioId: null,
   questionario: null,
   regrasFluxo: [],
   activeQuestionId: null,
   isLoading: false,
 
+  setProjetoId: (id) => set({ projetoId: id }),
+  
+  setQuestionarioId: (id) => set({ questionarioId: id }),
+  
   setQuestionario: (q) => set({ questionario: q }),
+
+  loadQuestionarioFromDB: async (questionarioId) => {
+    set({ isLoading: true });
+    try {
+      if (!import.meta.env.VITE_SUPABASE_URL) {
+        return { success: false, error: "Supabase not configured" };
+      }
+
+      const { data, error } = await supabase
+        .from('questionarios')
+        .select('*')
+        .eq('id', questionarioId)
+        .single();
+
+      if (error) throw error;
+
+      const questionario = data.data_json as Questionario;
+      set({ 
+        questionarioId: data.id,
+        projetoId: data.projeto_id,
+        questionario,
+        activeQuestionId: questionario.perguntas[0]?.id || null 
+      });
+
+      // Also fetch flow rules for this questionnaire
+      await get().fetchRegrasFluxo();
+
+      return { success: true };
+    } catch (e: any) {
+      console.error("Failed to load questionnaire", e);
+      return { success: false, error: e.message || "Unknown error" };
+    } finally {
+      set({ isLoading: false });
+    }
+  },
 
   importQuestionarioJson: async (jsonString) => {
     try {
@@ -144,8 +190,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   fetchRegrasFluxo: async () => {
-    // In a real app with backend, we would fetch by questionnaire ID
-    // For now we mock or use Supabase client directly
+    const { questionarioId } = get();
     set({ isLoading: true });
     try {
       // Mock implementation if Supabase not configured
@@ -154,9 +199,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         return;
       }
 
+      if (!questionarioId) {
+        set({ regrasFluxo: [] });
+        return;
+      }
+
       const { data, error } = await supabase
         .from('regras_fluxo')
-        .select('*');
+        .select('*')
+        .eq('questionario_id', questionarioId);
       
       if (error) throw error;
       set({ regrasFluxo: data || [] });
@@ -221,8 +272,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   saveToSupabase: async () => {
-    const { questionario } = get();
+    const { questionario, questionarioId, projetoId } = get();
     if (!questionario) return { success: false, error: "No questionnaire loaded" };
+    if (!projetoId) return { success: false, error: "No project selected" };
 
     set({ isLoading: true });
     try {
@@ -230,26 +282,32 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         return { success: true }; // Mock success
       }
 
-      // 1. Save Questionnaire structure
-      // Note: This requires an RPC or a specific table for questionnaires.
-      // Based on the prompt, we should at least try to call import_questionario or similar.
-      const { error: qError } = await supabase
-        .from('questionarios') // Assuming this table exists based on context
-        .upsert({
-          id: questionario.id,
-          titulo: questionario.titulo,
-          versao: questionario.versao,
-          data_json: questionario // The whole JSON
-        });
+      const payload = {
+        id: questionarioId || undefined,
+        projeto_id: projetoId,
+        titulo: questionario.titulo,
+        versao: questionario.versao,
+        data_json: questionario,
+        atualizado_em: new Date().toISOString()
+      };
+
+      const { data, error: qError } = await supabase
+        .from('questionarios')
+        .upsert(payload)
+        .select()
+        .single();
 
       if (qError) throw qError;
+
+      // Update the store with the saved ID
+      set({ questionarioId: data.id });
 
       return { success: true };
     } catch (err: any) {
       console.error("Failed to save to Supabase", err);
       return { success: false, error: err.message || "Unknown error" };
     } finally {
-      set({ isLoading: true });
+      set({ isLoading: false });
     }
   }
 }));

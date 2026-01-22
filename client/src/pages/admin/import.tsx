@@ -1,23 +1,41 @@
 import { useState } from "react";
 import { LayoutShell } from "@/components/layout-shell";
+import { ProjectQuestionnairePicker } from "@/components/project-questionnaire-picker";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useEditorStore } from "@/store/editor-store";
 import { useToast } from "@/hooks/use-toast";
-import { Upload, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Upload, AlertCircle, ArrowLeft } from "lucide-react";
 import { useLocation } from "wouter";
 
 export default function ImportPage() {
   const [jsonInput, setJsonInput] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const { importQuestionarioJson } = useEditorStore();
+  const [selectedProjetoId, setSelectedProjetoId] = useState<string | null>(null);
+  const [showPicker, setShowPicker] = useState(true);
+  
+  const { importQuestionarioJson, setProjetoId } = useEditorStore();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
 
+  const handleSelectProject = (projetoId: string, _questionarioId: string | null) => {
+    setSelectedProjetoId(projetoId);
+    setProjetoId(projetoId);
+    setShowPicker(false);
+  };
+
   const handleImport = async () => {
     if (!jsonInput.trim()) return;
+    if (!selectedProjetoId) {
+      toast({
+        variant: "destructive",
+        title: "Projeto não selecionado",
+        description: "Você precisa selecionar um projeto antes de importar.",
+      });
+      return;
+    }
     
     const result = await importQuestionarioJson(jsonInput);
     
@@ -65,9 +83,36 @@ export default function ImportPage() {
     setError(null);
   };
 
+  const handleBackToPicker = () => {
+    setShowPicker(true);
+    setSelectedProjetoId(null);
+  };
+
+  if (showPicker) {
+    return (
+      <LayoutShell title="Importar Questionário">
+        <div className="container mx-auto max-w-5xl px-8 py-8">
+          <ProjectQuestionnairePicker
+            mode="import"
+            onSelect={handleSelectProject}
+          />
+        </div>
+      </LayoutShell>
+    );
+  }
+
   return (
     <LayoutShell title="Importar Questionário">
       <div className="container mx-auto max-w-4xl px-8 pb-8">
+        <Button
+          variant="ghost"
+          onClick={handleBackToPicker}
+          className="mb-4 gap-2"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Voltar para Seleção de Projeto
+        </Button>
+        
         <Card className="shadow-lg">
           <CardHeader>
             <CardTitle>Colar Definição JSON</CardTitle>
